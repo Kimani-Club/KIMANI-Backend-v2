@@ -8,6 +8,7 @@ mod event_fetch;
 mod event_guests;
 mod event_list;
 mod event_saved;
+mod map_link;
 
 pub fn routes() -> (Vec<Route>, OpenApi) {
     openapi_get_routes_spec![
