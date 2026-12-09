@@ -1,11 +1,12 @@
 use revolt_quark::models::event::{Event, EventType, PartialEvent, TicketConfig};
 use revolt_quark::models::user::User;
-use revolt_quark::{Database, Result};
+use revolt_quark::{Database, Error, Result};
 use rocket::{serde::json::Json, State};
 use serde::Deserialize;
 use validator::Validate;
 
 use super::event_guests::check_event_manager;
+use super::map_link::resolve_maps_link;
 
 impl From<DataEditEvent> for PartialEvent {
     fn from(data: DataEditEvent) -> Self {
@@ -28,6 +29,7 @@ impl From<DataEditEvent> for PartialEvent {
             requires_rsvp_approval: data.requires_rsvp_approval,
             show_to_non_members: data.show_to_non_members,
             capacity: data.capacity,
+            map_url: data.map_url,
             hosts: data.hosts,
             sponsors: data.sponsors,
             ticket_config: data.ticket_config,
@@ -64,6 +66,8 @@ pub struct DataEditEvent {
     pub requires_rsvp_approval: Option<bool>,
     pub show_to_non_members: Option<bool>,
     pub capacity: Option<i32>,
+    #[validate(length(max = 2000))]
+    pub map_url: Option<String>,
     pub hosts: Option<Vec<String>>,
     pub sponsors: Option<Vec<String>>,
     pub ticket_config: Option<TicketConfig>,
@@ -94,7 +98,19 @@ pub async fn update_event(
     let existing = db.fetch_event(Some(&user.id), &id).await?;
     check_event_manager(db, &existing, &user).await?;
 
-    db.update_event(&id, &data.into_inner().into()).await?;
+    let mut data = data.into_inner();
+    if let Err(errors) = data.validate() {
+        return Err(Error::InvalidRequest {
+            code: "validation_error".to_string(),
+            errors: errors
+                .field_errors()
+                .keys()
+                .map(|field| format!("{}: too long", field))
+                .collect(),
+        });
+    }
+    data.map_url = resolve_maps_link(data.map_url).await;
+    db.update_event(&id, &data.into()).await?;
     let event = db.fetch_event(Some(&user.id), &id).await?;
     Ok(Json(event))
 }

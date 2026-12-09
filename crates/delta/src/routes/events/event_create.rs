@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 use ulid::Ulid;
 use validator::Validate;
 
+use super::map_link::resolve_maps_link;
+
 #[derive(Validate, Serialize, Deserialize, JsonSchema)]
 pub struct DataCreateEvent {
     /// Event title
@@ -48,6 +50,10 @@ pub struct DataCreateEvent {
     /// Maximum number of attendees (overall capacity)
     #[serde(default)]
     pub capacity: Option<i32>,
+    /// Google Maps link for the exact spot
+    #[serde(default)]
+    #[validate(length(max = 2000))]
+    pub map_url: Option<String>,
     /// Event hosts (user IDs)
     pub hosts: Vec<String>,
     /// Event sponsors (user IDs)
@@ -124,6 +130,7 @@ pub async fn create_event(
         requires_rsvp_approval: data.requires_rsvp_approval,
         show_to_non_members: data.show_to_non_members,
         capacity: data.capacity,
+        map_url: resolve_maps_link(data.map_url.clone()).await,
         hosts: data.hosts.clone(),
         sponsors: data.sponsors.clone(),
         currency: data.currency.clone(),
