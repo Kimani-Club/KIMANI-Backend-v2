@@ -98,6 +98,10 @@ pub struct Event {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub capacity: Option<i32>,
 
+    /// Google Maps link the host chose for the exact spot; drives the map
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub map_url: Option<String>,
+
     /// Event hosts with their details
     #[serde(skip_serializing_if = "Vec::is_empty", default)]
     pub hosts: Vec<String>,
