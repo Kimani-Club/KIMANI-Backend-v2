@@ -102,6 +102,10 @@ pub struct Event {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub map_url: Option<String>,
 
+    /// Show the approved member's ticket with a QR code to check at the door
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ticket_qr: Option<bool>,
+
     /// Event hosts with their details
     #[serde(skip_serializing_if = "Vec::is_empty", default)]
     pub hosts: Vec<String>,

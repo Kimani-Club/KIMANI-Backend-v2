@@ -30,6 +30,7 @@ impl From<DataEditEvent> for PartialEvent {
             show_to_non_members: data.show_to_non_members,
             capacity: data.capacity,
             map_url: data.map_url,
+            ticket_qr: data.ticket_qr,
             hosts: data.hosts,
             sponsors: data.sponsors,
             ticket_config: data.ticket_config,
@@ -68,6 +69,7 @@ pub struct DataEditEvent {
     pub capacity: Option<i32>,
     #[validate(length(max = 2000))]
     pub map_url: Option<String>,
+    pub ticket_qr: Option<bool>,
     pub hosts: Option<Vec<String>>,
     pub sponsors: Option<Vec<String>>,
     pub ticket_config: Option<TicketConfig>,

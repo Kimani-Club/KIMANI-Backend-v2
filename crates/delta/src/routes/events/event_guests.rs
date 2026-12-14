@@ -190,6 +190,8 @@ pub async fn add_guest(
         parent_guest_id: data.parent_guest_id,
         is_plus_one: Some(data.plus_one_of.is_some()),
         created_at: chrono::Utc::now().to_rfc3339(),
+        confirmation_number: None,
+        ticket_code: None,
     };
 
     db.add_guest(&guest).await?;
@@ -548,6 +550,8 @@ pub async fn add_bulk_guests(
         parent_guest_id: None,
         is_plus_one: None,
         created_at: chrono::Utc::now().to_rfc3339(),
+        confirmation_number: None,
+        ticket_code: None,
     };
 
     db.add_guest(&main_guest).await?;
@@ -574,6 +578,8 @@ pub async fn add_bulk_guests(
             parent_guest_id: guest_data.parent_guest_id,
             is_plus_one: Some(true),
             created_at: chrono::Utc::now().to_rfc3339(),
+            confirmation_number: None,
+            ticket_code: None,
         };
 
         db.add_guest(&guest).await?;
@@ -1272,6 +1278,8 @@ mod tests {
             status: GuestStatus::Pending,
             is_plus_one: plus_one_of.map(|_| true),
             created_at: "2026-10-05T00:00:00Z".to_string(),
+            confirmation_number: None,
+            ticket_code: None,
         }
     }
 
