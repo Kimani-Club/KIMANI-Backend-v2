@@ -54,6 +54,9 @@ pub struct DataCreateEvent {
     #[serde(default)]
     #[validate(length(max = 2000))]
     pub map_url: Option<String>,
+    /// Show approved members a ticket with a QR code for the door
+    #[serde(default)]
+    pub ticket_qr: Option<bool>,
     /// Event hosts (user IDs)
     pub hosts: Vec<String>,
     /// Event sponsors (user IDs)
@@ -131,6 +134,7 @@ pub async fn create_event(
         show_to_non_members: data.show_to_non_members,
         capacity: data.capacity,
         map_url: resolve_maps_link(data.map_url.clone()).await,
+        ticket_qr: data.ticket_qr,
         hosts: data.hosts.clone(),
         sponsors: data.sponsors.clone(),
         currency: data.currency.clone(),
