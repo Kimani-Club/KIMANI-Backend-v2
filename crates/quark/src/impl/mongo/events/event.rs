@@ -214,7 +214,7 @@ impl AbstractEvents for MongoDb {
         self.col::<Document>(GUESTS_COL)
             .update_one(
                 doc! { "_id": guest_id, "event_id": event_id },
-                doc! { "$set": { "status": status_str } },
+                doc! { "$set": { "status": &status_str } },
                 None,
             )
             .await
@@ -222,6 +222,14 @@ impl AbstractEvents for MongoDb {
                 operation: "update_one",
                 with: GUESTS_COL,
             })?;
+
+        // Every approval path goes through here, so this is where a member's
+        // ticket number is given. Never fails the status change itself.
+        if status_str == "Approved" {
+            if let Err(err) = self.assign_ticket(event_id, guest_id).await {
+                warn!("[ticket] could not number guest {}: {:?}", guest_id, err);
+            }
+        }
         Ok(())
     }
 
@@ -232,6 +240,67 @@ impl AbstractEvents for MongoDb {
     async fn get_guest(&self, event_id: &str, guest_id: &str) -> Result<EventGuest> {
         self.find_one::<EventGuest>(GUESTS_COL, doc! { "_id": guest_id, "event_id": event_id })
             .await
+    }
+}
+
+static TICKET_COUNTERS_COL: &str = "event_ticket_counters";
+
+impl MongoDb {
+    /// Gives an approved member their per-event ticket: the next number from
+    /// the event's counter (#001, #002…) and a random code for the QR. Kept on
+    /// re-approval; companions ride on their member's ticket ("+2").
+    async fn assign_ticket(&self, event_id: &str, guest_id: &str) -> Result<()> {
+        let guest = self.get_guest(event_id, guest_id).await?;
+        // Same companion test as business-api's isCompanion.
+        let points_elsewhere = |link: &Option<String>| link.as_deref().map_or(false, |p| p != guest.id);
+        let companion = guest.is_plus_one == Some(true)
+            || points_elsewhere(&guest.plus_one_of)
+            || points_elsewhere(&guest.parent_guest_id);
+        if guest.confirmation_number.is_some() || companion {
+            return Ok(());
+        }
+
+        let db_err = |operation| Error::DatabaseError {
+            operation,
+            with: TICKET_COUNTERS_COL,
+        };
+        let counter = self
+            .col::<Document>(TICKET_COUNTERS_COL)
+            .find_one_and_update(
+                doc! { "_id": event_id },
+                doc! { "$inc": { "seq": 1 } },
+                mongodb::options::FindOneAndUpdateOptions::builder()
+                    .upsert(true)
+                    .return_document(mongodb::options::ReturnDocument::After)
+                    .build(),
+            )
+            .await
+            .map_err(|_| db_err("find_one_and_update"))?
+            .ok_or_else(|| db_err("find_one_and_update"))?;
+        let number = match counter.get("seq") {
+            Some(bson::Bson::Int32(n)) => *n,
+            Some(bson::Bson::Int64(n)) => *n as i32,
+            _ => return Err(db_err("find_one_and_update")),
+        };
+
+        // Guarded on "no number yet": two approvals racing leave a gap in the
+        // numbering, never two numbers on one ticket.
+        self.col::<Document>(GUESTS_COL)
+            .update_one(
+                doc! {
+                    "_id": guest_id,
+                    "event_id": event_id,
+                    "confirmation_number": { "$exists": false }
+                },
+                doc! { "$set": {
+                    "confirmation_number": number,
+                    "ticket_code": nanoid::nanoid!(24),
+                } },
+                None,
+            )
+            .await
+            .map_err(|_| db_err("update_one"))?;
+        Ok(())
     }
 }
 

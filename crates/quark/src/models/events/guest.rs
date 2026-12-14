@@ -39,6 +39,14 @@ pub struct EventGuest {
 
     /// When the guest was added
     pub created_at: String,
+
+    /// Per-event ticket number, given once on first approval (companions get none)
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub confirmation_number: Option<i32>,
+
+    /// Unguessable code the ticket's QR carries, given with the number
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub ticket_code: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
