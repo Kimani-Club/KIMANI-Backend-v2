@@ -711,11 +711,34 @@ pub async fn send_bulk_messages(
     let event = db.fetch_event(Some(&user.id), &event_id).await?;
     check_event_manager(db, &event, &user).await?;
 
+    // A few hundred invitations take minutes, one DM after another: the host
+    // gets an answer at once and the invitations go out in the background.
+    let db = db.inner().clone();
+    let authifier = authifier.inner().clone();
+    async_std::task::spawn(async move {
+        deliver_invitations(&authifier, &db, &user, &event, &event_id, data.messages).await;
+    });
+
+    Ok(Json(()))
+}
+
+/// Sends each invitation as a DM (and email, where enabled). One recipient
+/// failing is logged and skipped; it does not stop the others.
+async fn deliver_invitations(
+    authifier: &Authifier,
+    db: &Database,
+    user: &User,
+    event: &Event,
+    event_id: &str,
+    messages: Vec<UserMessage>,
+) {
     // Get current invited_count or initialize to 0
     let mut invited_count = event.invited_count.unwrap_or(0);
 
     // Send messages
-    for message in data.messages {
+    let total = messages.len();
+    let mut sent = 0;
+    for message in messages {
         // Invitees are not guests yet, so the recipient can be any member the
         // organiser can see (friend or shared server/DM/group, not blocked).
         let Ok(recipient) = db.fetch_user(&message.user_id).await else {
@@ -740,7 +763,10 @@ pub async fn send_bulk_messages(
                 staff_id: None,
             };
 
-            new_channel.create(db).await?;
+            if let Err(err) = new_channel.create(db).await {
+                error!("event {event_id} invite: DM channel for {} failed: {err:?}", message.user_id);
+                continue;
+            }
             new_channel
         };
 
@@ -761,28 +787,34 @@ pub async fn send_bulk_messages(
         };
 
         // Create the message with proper notification handling
-        msg.create(db, &channel, Some(MessageAuthor::User(&user)))
-            .await?;
+        if let Err(err) = msg
+            .create(db, &channel, Some(MessageAuthor::User(user)))
+            .await
+        {
+            error!("event {event_id} invite: message to {} failed: {err:?}", message.user_id);
+            continue;
+        }
 
         // Update channel as active if it wasn't already
         if let Channel::DirectMessage { active, .. } = &channel {
             if !active {
-                db.update_channel(
-                    &channel.id(),
-                    &PartialChannel {
-                        active: Some(true),
-                        ..Default::default()
-                    },
-                    vec![],
-                )
-                .await?;
+                let _ = db
+                    .update_channel(
+                        &channel.id(),
+                        &PartialChannel {
+                            active: Some(true),
+                            ..Default::default()
+                        },
+                        vec![],
+                    )
+                    .await;
             }
         }
 
         // Send email notification
         if let EmailVerificationConfig::Enabled { smtp, .. } = &authifier.config.email_verification
         {
-            if let Ok(recipient) = db.inner().fetch_user(&message.user_id).await {
+            if let Ok(recipient) = db.fetch_user(&message.user_id).await {
                 if let Ok(account) = authifier.database.find_account(&recipient.id).await {
                     let email = account.email.clone();
                     smtp.send_email(
@@ -822,19 +854,23 @@ pub async fn send_bulk_messages(
 
         // Increment the counter for each guest invited
         invited_count += 1;
+        sent += 1;
     }
 
     // Update the event with the new invited_count
-    db.update_event(
-        &event_id,
-        &PartialEvent {
-            invited_count: Some(invited_count),
-            ..Default::default()
-        },
-    )
-    .await?;
-
-    Ok(Json(()))
+    if let Err(err) = db
+        .update_event(
+            event_id,
+            &PartialEvent {
+                invited_count: Some(invited_count),
+                ..Default::default()
+            },
+        )
+        .await
+    {
+        error!("event {event_id} invite: invited_count update failed: {err:?}");
+    }
+    info!("event {event_id} invite: sent {sent} of {total}");
 }
 
 /// Send messages to guests filtered by status
